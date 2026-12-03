@@ -376,6 +376,7 @@ export default function Sidebar({ collapsed, onToggle, onAddFarm }: SidebarProps
           {!collapsed && <span>Facteurs de risque</span>}
         </button>
 
+
         {/* ---- Projection climatique ---- */}
         <button
           type="button"
