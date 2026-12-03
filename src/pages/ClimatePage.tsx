@@ -9,6 +9,7 @@ import ClimateSiteFormModal from "../components/Climate/ClimateSiteFormModal";
 import { SelectionProvider } from "../context/SelectionContext";
 import { useSelection } from "../hooks/useSelection";
 import { useToast } from "../hooks/useToast";
+import { useConfirm } from "../hooks/useConfirm";
 import { climateService } from "../Services/climateService";
 import type { ClimateSite, ClimateSummary } from "../types/climate";
 import ActionButton from "../components/Common/ActionButton";
@@ -43,6 +44,7 @@ function statusLine(s: ClimateSite): { text: string; color: string } | null {
 
 function ClimateContent() {
   const { showToast } = useToast();
+  const confirm = useConfirm();
   const [sites, setSites] = useState<ClimateSite[] | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [scenario, setScenario] = useState<string | null>(null);
@@ -99,11 +101,15 @@ function ClimateContent() {
   }, [selectedId, ready, scenario, showToast]);
 
   const removeSite = async (site: ClimateSite) => {
-    if (!window.confirm(`Retirer « ${site.name} » et son climat ?`)) return;
+    // Même fenêtre de confirmation que les autres suppressions d'AWAM
+    if (!(await confirm({
+      title: `Supprimer « ${site.name} » ?`,
+      message: "Son climat, déjà préparé ou en préparation, sera aussi supprimé.",
+    }))) return;
     try {
       await climateService.removeSite(site.id);
-      showToast("success", `${site.name} retiré.`);
-      loadSites();
+      showToast("success", `${site.name} supprimé.`);
+      await loadSites();
     } catch (e) {
       showToast("error", e instanceof Error ? e.message : "Suppression impossible.");
     }

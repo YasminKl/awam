@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import DashboardLayout from "../components/Dashboard/DashboardLayout";
 import FarmFormModal from "../components/Dashboard/FarmFormModal";
 import RiskFactorSheet from "../components/Risk/RiskFactorSheet";
+import RiskMapTab from "../components/Risk/RiskMapTab";
 import { SelectionProvider } from "../context/SelectionContext";
 import { useSelection } from "../hooks/useSelection";
 import { useToast } from "../hooks/useToast";
@@ -33,12 +34,22 @@ const selectStyle = (chosen: boolean): React.CSSProperties => ({
   outlineColor: "#1b4332",
 });
 
-interface NavState { alertId?: number; month?: string; farmId?: number; parcelId?: number }
+interface NavState { alertId?: number; month?: string; farmId?: number; parcelId?: number; tab?: RiskTab }
+
+type RiskTab = "identification" | "cartographie";
+
+/** Un onglet de la page : souligné quand il est ouvert */
+const tabStyle = (active: boolean): React.CSSProperties => ({
+  padding: "7px 14px", fontSize: 13, cursor: "pointer", background: "none", border: "none", fontFamily: "inherit",
+  borderBottom: `2px solid ${active ? "#1b4332" : "transparent"}`,
+  color: active ? "#1b4332" : "#6b7280", fontWeight: active ? 600 : 400,
+});
 
 function RiskContent({ showFarmForm, onCloseFarmForm }: { showFarmForm: boolean; onCloseFarmForm: () => void }) {
   const { farms, parcels, refreshFarms } = useSelection();
   const { showToast } = useToast();
   const location = useLocation();
+  const navigate = useNavigate();
   const nav = (location.state as NavState | null) ?? {};
   const [month, setMonth] = useState(nav.month ?? currentMonth());
   const [farmId, setFarmId] = useState<number | null>(nav.farmId ?? null);
@@ -48,6 +59,14 @@ function RiskContent({ showFarmForm, onCloseFarmForm }: { showFarmForm: boolean;
   const [openIds, setOpenIds] = useState<number[]>(nav.alertId ? [nav.alertId] : []);
   const toggle = (id: number) => setOpenIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
   const refs = useRef<Record<number, HTMLDivElement | null>>({});
+  const [tab, setTab] = useState<RiskTab>(nav.tab ?? "identification");
+  /** Change d'onglet ; la barre latérale suit l'onglet ouvert */
+  const openTab = (t: RiskTab) => {
+    setTab(t);
+    navigate(location.pathname, { replace: true, state: { tab: t } });
+  };
+  /** Ferme de la cartographie : celle choisie, sinon la première */
+  const mapFarmId = farmId ?? farms[0]?.id ?? null;
 
   // Arrivée depuis la page Alertes : les filtres de l'alerte choisie
   useEffect(() => {
@@ -56,6 +75,8 @@ function RiskContent({ showFarmForm, onCloseFarmForm }: { showFarmForm: boolean;
     if (s.farmId) setFarmId(s.farmId);
     if (s.parcelId) setParcelId(s.parcelId);
     if (s.alertId) setOpenIds((ids) => (ids.includes(s.alertId!) ? ids : [...ids, s.alertId!]));
+    if (s.tab) setTab(s.tab);
+    else if (s.alertId) setTab("identification");
   }, [location.key, location.state]);
 
   const farmParcels = useMemo(() => parcels.filter((p) => farmId === null || p.farm_id === farmId), [parcels, farmId]);
@@ -83,10 +104,40 @@ function RiskContent({ showFarmForm, onCloseFarmForm }: { showFarmForm: boolean;
         <strong style={{ fontSize: 17, color: "#111827" }}>Facteurs de risque</strong>
       </div>
       <div style={{ display: "flex", gap: 4, borderBottom: "1px solid #e5e7eb", marginBottom: 12 }}>
-        <span style={{ padding: "7px 14px", borderBottom: "2px solid #1b4332", color: "#1b4332", fontSize: 13, fontWeight: 600 }}>
+        <button type="button" style={tabStyle(tab === "identification")} onClick={() => openTab("identification")}>
           Identification
-        </span>
+        </button>
+        <button type="button" style={tabStyle(tab === "cartographie")} onClick={() => openTab("cartographie")}>
+          Cartographie
+        </button>
       </div>
+
+      {tab === "cartographie" ? (
+        <>
+          <div style={{ marginBottom: 12 }}>
+            <select
+              aria-label="Ferme"
+              style={selectStyle(true)}
+              value={mapFarmId ?? ""}
+              onChange={(e) => {
+                setFarmId(e.target.value ? Number(e.target.value) : null);
+                setParcelId(null);
+              }}
+            >
+              {farms.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+            </select>
+          </div>
+          <RiskMapTab
+            farmId={mapFarmId}
+            onShowAlerts={(id) => {
+              setFarmId(mapFarmId);
+              setParcelId(id);
+              openTab("identification");
+            }}
+          />
+        </>
+      ) : (
+      <>
 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>
         <select
@@ -191,6 +242,8 @@ function RiskContent({ showFarmForm, onCloseFarmForm }: { showFarmForm: boolean;
           })}
         </div>
       )}
+      </>
+      )}
 
       <FarmFormModal isOpen={showFarmForm} onClose={onCloseFarmForm} onSaved={(id) => refreshFarms(id)} />
     </div>
@@ -200,8 +253,8 @@ function RiskContent({ showFarmForm, onCloseFarmForm }: { showFarmForm: boolean;
 /**
  * Page « Facteurs de risque » : pour chaque alerte du mois, les facteurs
  * environnementaux et les pratiques agricoles présents avant l'anomalie, et
- * l'origine probable. Onglet « Identification » ; la cartographie des
- * risques viendra dans un second onglet.
+ * l'origine probable (onglet « Identification »), et le niveau de risque de
+ * chaque parcelle sur la carte (onglet « Cartographie »).
  */
 export default function RiskFactorsPage() {
   const [showFarmForm, setShowFarmForm] = useState(false);

@@ -5,6 +5,7 @@ import Dialog from "../Common/Dialog";
 import { SECTION_TINT, dialogButton, dialogCard, dialogInput, dialogLabel, dialogSection } from "../Common/dialogStyles";
 import { BASE_MAPS } from "../Dashboard/ParcelMapCard";
 import { climateService } from "../../Services/climateService";
+import { geocodeSearch, type GeocodingResult } from "../../utils/geocode";
 import type { ClimateSite } from "../../types/climate";
 import BusyLabel from "../Common/BusyLabel";
 
@@ -16,28 +17,36 @@ interface Props {
 
 /** Vue de départ : la Tunisie entière (sud-ouest, nord-est) */
 const TUNISIA: [[number, number], [number, number]] = [[7.5, 30.2], [11.6, 37.6]];
+/** Même limite que la base pour le nom d'un lieu */
+const MAX_NAME = 150;
 
 /**
- * « Étudier un lieu » : un clic sur la carte place le lieu (ou ses
- * coordonnées se saisissent à la main), puis on lui donne un nom. Sa
- * projection climatique est ensuite préparée en arrière-plan.
+ * « Étudier un lieu » : le lieu se cherche dans OpenStreetMap, comme le lieu
+ * d'une ferme, et se choisit dans la liste des propositions. Son nom et sa
+ * position sont ceux du lieu choisi : ils correspondent toujours. La carte
+ * montre le lieu choisi. Sa projection climatique est ensuite préparée en
+ * arrière-plan.
  */
 export default function ClimateSiteFormModal({ isOpen, onClose, onCreated }: Props) {
   const container = useRef<HTMLDivElement | null>(null);
   const map = useRef<MapLibreMap | null>(null);
   const marker = useRef<Marker | null>(null);
-  const [name, setName] = useState("");
-  const [lat, setLat] = useState("");
-  const [lon, setLon] = useState("");
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<GeocodingResult[]>([]);
+  const [showResults, setShowResults] = useState(false);
+  /** Lieu choisi dans la liste ; null tant qu'aucun n'est choisi */
+  const [picked, setPicked] = useState<GeocodingResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   // Remise à zéro à chaque ouverture
   useEffect(() => {
     if (!isOpen) return;
-    setName("");
-    setLat("");
-    setLon("");
+    setQuery("");
+    setResults([]);
+    setShowResults(false);
+    setPicked(null);
     setError(null);
   }, [isOpen]);
 
@@ -63,11 +72,6 @@ export default function ClimateSiteFormModal({ isOpen, onClose, onCreated }: Pro
     m.once("load", fit);
     const timer = window.setTimeout(fit, 250);
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
-    m.on("click", (e) => {
-      setLat(e.lngLat.lat.toFixed(4));
-      setLon(e.lngLat.lng.toFixed(4));
-      setError(null);
-    });
     map.current = m;
     return () => {
       window.clearTimeout(timer);
@@ -78,31 +82,57 @@ export default function ClimateSiteFormModal({ isOpen, onClose, onCreated }: Pro
     };
   }, [isOpen]);
 
-  // Le repère suit les coordonnées, qu'elles viennent d'un clic ou de la saisie
+  // Le repère montre le lieu choisi
   useEffect(() => {
     const m = map.current;
-    const la = Number(lat);
-    const lo = Number(lon);
-    if (!m || lat === "" || lon === "" || !Number.isFinite(la) || !Number.isFinite(lo)) return;
-    if (Math.abs(la) > 90 || Math.abs(lo) > 180) return;
-    if (!marker.current) marker.current = new maplibregl.Marker({ color: "#1b4332" }).setLngLat([lo, la]).addTo(m);
-    else marker.current.setLngLat([lo, la]);
-    // Des coordonnées saisies à la main peuvent tomber hors de la vue
-    if (!m.getBounds().contains([lo, la])) m.easeTo({ center: [lo, la], duration: 400 });
-  }, [lat, lon]);
+    if (!m) return;
+    if (!picked) {
+      marker.current?.remove();
+      marker.current = null;
+      return;
+    }
+    if (!marker.current) marker.current = new maplibregl.Marker({ color: "#1b4332" }).setLngLat([picked.lon, picked.lat]).addTo(m);
+    else marker.current.setLngLat([picked.lon, picked.lat]);
+    m.easeTo({ center: [picked.lon, picked.lat], zoom: Math.max(m.getZoom(), 9), duration: 500 });
+  }, [picked]);
+
+  const handleQueryChange = (value: string) => {
+    setQuery(value);
+    setPicked(null); // le texte change : un lieu doit être choisi de nouveau
+    setError(null);
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    if (!value.trim()) {
+      setResults([]);
+      setShowResults(false);
+      return;
+    }
+    searchDebounceRef.current = setTimeout(async () => {
+      try {
+        setResults(await geocodeSearch(value));
+        setShowResults(true);
+      } catch (err) {
+        console.error(err);
+      }
+    }, 400);
+  };
+
+  const handleSelect = (result: GeocodingResult) => {
+    setQuery(result.label);
+    setPicked(result);
+    setShowResults(false);
+    setError(null);
+  };
 
   const save = async () => {
-    const la = Number(lat);
-    const lo = Number(lon);
-    if (!name.trim()) return setError("Donnez un nom au lieu.");
-    if (lat === "" || lon === "" || !Number.isFinite(la) || !Number.isFinite(lo)) {
-      return setError("Cliquez sur la carte, ou saisissez la latitude et la longitude.");
-    }
-    if (Math.abs(la) > 90 || Math.abs(lo) > 180) return setError("Ces coordonnées ne correspondent à aucun lieu.");
+    if (!picked) return setError(query.trim() ? "Choisissez le lieu dans la liste des propositions." : "Cherchez un lieu, puis choisissez-le dans la liste.");
     setSaving(true);
     setError(null);
     try {
-      const site = await climateService.createSite({ name: name.trim(), latitude: la, longitude: lo });
+      const site = await climateService.createSite({
+        name: picked.label.slice(0, MAX_NAME),
+        latitude: Number(picked.lat.toFixed(4)),
+        longitude: Number(picked.lon.toFixed(4)),
+      });
       onCreated(site);
       onClose();
     } catch (e) {
@@ -132,35 +162,51 @@ export default function ClimateSiteFormModal({ isOpen, onClose, onCreated }: Pro
     >
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <label style={dialogLabel}>
-          Nom du lieu *
+          Lieu *
           <input
             autoFocus
-            value={name}
-            onChange={(e) => { setName(e.target.value); setError(null); }}
-            maxLength={150}
-            placeholder="Ex. Terrain de Siliana nord"
+            value={query}
+            onChange={(e) => handleQueryChange(e.target.value)}
+            onFocus={() => results.length > 0 && !picked && setShowResults(true)}
+            disabled={saving}
+            autoComplete="off"
+            placeholder="Ex. Makthar, Siliana"
             style={dialogInput}
           />
+          {showResults && results.length > 0 && (
+            <div style={{ marginTop: 4, background: "#ffffff", borderRadius: 8, boxShadow: "0 2px 10px rgba(0,0,0,0.18)", overflow: "hidden" }}>
+              {results.map((r, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => handleSelect(r)}
+                  style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 11px", border: "none", background: "none", cursor: "pointer", fontSize: 12, color: "#374151", fontWeight: 400 }}
+                >
+                  {r.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {showResults && results.length === 0 && (
+            <span style={{ display: "block", fontSize: 11.5, color: "#b91c1c", marginTop: 4 }}>
+              Aucun lieu trouvé : vérifiez l'orthographe.
+            </span>
+          )}
+          <span style={{ display: "block", fontSize: 11.5, color: "#6b7280", marginTop: 4 }}>
+            Tapez le lieu, puis choisissez-le dans la liste (recherche OpenStreetMap).
+          </span>
         </label>
 
         <div style={dialogCard(SECTION_TINT.blue)}>
           <div style={dialogSection("#185FA5")}><span aria-hidden>📍</span> Position</div>
           <div
             ref={container}
-            style={{ height: 230, borderRadius: 8, overflow: "hidden", border: "1px solid #d1d5db", cursor: "crosshair" }}
+            style={{ height: 230, borderRadius: 8, overflow: "hidden", border: "1px solid #d1d5db" }}
           />
-          <div style={{ fontSize: 11.5, color: "#6b7280", margin: "6px 0 8px" }}>
-            Cliquez sur la carte pour placer le lieu, ou saisissez ses coordonnées.
-          </div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-            <label style={dialogLabel}>
-              Latitude
-              <input value={lat} onChange={(e) => { setLat(e.target.value); setError(null); }} inputMode="decimal" placeholder="36.0800" style={dialogInput} />
-            </label>
-            <label style={dialogLabel}>
-              Longitude
-              <input value={lon} onChange={(e) => { setLon(e.target.value); setError(null); }} inputMode="decimal" placeholder="9.3700" style={dialogInput} />
-            </label>
+          <div style={{ fontSize: 11.5, color: "#6b7280", marginTop: 6 }}>
+            {picked
+              ? `Lieu choisi : ${picked.lat.toFixed(4)}, ${picked.lon.toFixed(4)}`
+              : "Le lieu choisi apparaîtra sur la carte."}
           </div>
         </div>
 

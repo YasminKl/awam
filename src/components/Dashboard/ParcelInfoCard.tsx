@@ -42,7 +42,7 @@ const value: React.CSSProperties = {
  * longitude / latitude, avec les actions Éditer et Supprimer.
  */
 export default function ParcelInfoCard() {
-  const { selectedParcel, refreshParcels, selectParcel } = useSelection();
+  const { selectedParcel, refreshParcels } = useSelection();
   const { showToast } = useToast();
   const confirm = useConfirm();
   const [showEdit, setShowEdit] = useState(false);
@@ -82,7 +82,10 @@ export default function ParcelInfoCard() {
     try {
       await parcelService.remove(selectedParcel.id);
       showToast("success", "Parcelle supprimée.");
-      selectParcel(null);
+      // La liste est rechargée D'ABORD : la parcelle supprimée n'y est plus,
+      // et la sélection passe à une parcelle restante. (Désélectionner avant
+      // laissait la sélection automatique reprendre la parcelle supprimée,
+      // encore dans l'ancienne liste : la page la redemandait, « introuvable ».)
       await refreshParcels();
     } catch (e) {
       showToast("error", e instanceof Error ? e.message : "Suppression impossible.");
