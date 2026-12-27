@@ -1,6 +1,9 @@
 /** ended : pérenne en fin de vie, arrachée (avec sa date de fin).
  *  abandoned : culture qui a échoué avant terme. */
 export type CropStatus = "active" | "harvested" | "abandoned" | "ended";
+/** past_cycle : une récolte passée d'une pérenne (une ligne par récolte),
+ *  renvoyée seulement par le back, jamais envoyée */
+export type CropResponseStatus = CropStatus | "past_cycle";
 
 /** Unité de la production récoltée : kilogrammes ou tonnes */
 export type YieldUnit = "kg" | "t";
@@ -28,12 +31,15 @@ export interface Crop {
   /** Message selon l'âge : « info » (jeune) ou « warning » (renouvellement) */
   lifespan_level?: "info" | "warning" | null;
   lifespan_note?: string | null;
+  /** Nombre de plants (ou d'arbres) de la culture */
   density?: number | null;
-  /** Arbres fruitiers : le verger produit-il déjà ? */
+  /** Pérennes : la culture produit-elle déjà ? */
   in_production: boolean;
   /** Vrai pour olivier, amandier, caroubier */
   is_orchard: boolean;
-  status: CropStatus;
+  /** Vrai pour toutes les pérennes : case « En production » */
+  is_perennial?: boolean;
+  status: CropResponseStatus;
   notes?: string | null;
   created_at?: string | null;
   /** Date de fin (arrachage) d'une culture « Terminée » */
@@ -116,4 +122,54 @@ export interface CropObservation {
   stage?: string | null;
   stage_label?: string | null;
   content: string;
+}
+/** Une récolte enregistrée de la plantation. */
+export interface HarvestEntry {
+  crop_id: number;
+  harvested_on: string;
+  kg: number;
+}
+
+export type YieldStatus =
+  | "estimated"
+  | "no_reference"
+  | "no_value"
+  | "no_planting_date"
+  | "not_in_production"
+  | "several_crops"
+  | "missing_area"
+  | "missing_plants";
+
+/** Attendu et réel d'une année (pérenne) ou du cycle (annuelle). */
+export interface YieldPeriod {
+  year: number | null;
+  age_years: number | null;
+  band_label: string | null;
+  scale: "t_per_ha" | "kg_per_tree" | null;
+  unit_label: string | null;
+  ref_low: number | null;
+  ref_high: number | null;
+  /** Base du calcul : « 1.2 ha » ou « 120 arbres » */
+  basis: string | null;
+  source: string | null;
+  expected_min_kg: number | null;
+  expected_max_kg: number | null;
+  actual_kg: number | null;
+  harvest_count: number;
+  status: YieldStatus;
+  /** under = sous-production, within = conforme, above = au-dessus */
+  comparison: "under" | "within" | "above" | null;
+  gap_kg: number | null;
+  gap_pct: number | null;
+  message: string | null;
+}
+
+/** GET /api/crops/{id}/yield-estimate */
+export interface YieldEstimate {
+  crop_id: number;
+  species: string;
+  current: YieldPeriod | null;
+  /** Années, de la plus récente à la plus ancienne */
+  history: YieldPeriod[];
+  harvests: HarvestEntry[];
 }

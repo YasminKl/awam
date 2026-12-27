@@ -163,13 +163,13 @@ const monthYear = (iso: string) => {
 };
 
 /** Résumé d'une culture, affiché quand sa ligne est repliée. */
-function rowSummary(row: CropRow, isOrchard: boolean): string {
+function rowSummary(row: CropRow, isPerennial: boolean): string {
   if (row.deleted) return "sera supprimée à l'enregistrement";
   if (!row.checked) return "non retenue";
   const parts: string[] = [];
   if (row.variety) parts.push(row.variety);
   if (row.planting_date) parts.push(`plantée ${monthYear(row.planting_date)}`);
-  if (isOrchard && row.in_production) parts.push("en production");
+  if (isPerennial && row.in_production) parts.push("en production");
   if (row.status === "harvested") parts.push("récoltée");
   if (row.status === "abandoned") parts.push("abandonnée");
   if (row.status === "ended") parts.push("terminée");
@@ -395,6 +395,12 @@ export default function CropFormModal({
     for (const row of [...toUpdate, ...toCreate]) {
       const label = speciesByCode(row.code)?.label ?? row.code;
       const yieldValue = toYield(row.actual_yield);
+      // Récolte à enregistrer : nouvelle culture « Récoltée », ou récolte
+      // saisie ou modifiée. Une pérenne affichée « Récoltée » le jour de sa
+      // récolte a déjà sa récolte dans l'historique : rien à redemander
+      const newHarvest =
+        row.status === "harvested" &&
+        (row.id === undefined || row.harvest_touched || row.status !== row.status_initial);
       const problem =
         row.status === "ended" && !row.end_date
           ? "indiquez la date de fin de la culture."
@@ -402,12 +408,12 @@ export default function CropFormModal({
           ? "la date de fin ne peut pas être dans le futur."
           : row.status === "ended" && row.planting_date && row.end_date < row.planting_date
           ? "la date de fin ne peut pas précéder la plantation."
-          : row.status === "harvested" && !row.actual_harvest_date
+          : newHarvest && !row.actual_harvest_date
           ? "indiquez la date de récolte réelle."
-          : row.status === "harvested" && (yieldValue === null || yieldValue <= 0)
+          : newHarvest && (yieldValue === null || yieldValue <= 0)
           ? "indiquez la quantité récoltée (nombre supérieur à 0)."
           : row.density.trim() && !(Number(row.density.replace(",", ".")) > 0)
-          ? "la densité doit être un nombre supérieur à 0."
+          ? "le nombre de plants doit être un nombre supérieur à 0."
           : datesError(row);
       if (problem) {
         setOpenKey(row.key);
@@ -441,13 +447,17 @@ export default function CropFormModal({
           variety: row.variety.trim() || null,
           planting_date: row.planting_date || null,
           density: toDensity(row.density),
-          in_production: speciesByCode(row.code)?.is_orchard ? row.in_production : false,
+          // « En production » : toutes les pérennes ; une annuelle, jamais
+          in_production: speciesByCode(row.code)?.crop_type !== "annual" ? row.in_production : false,
           notes: row.notes.trim() || null,
         };
+        const perennialHarvest =
+          harvested && row.harvest_touched && speciesByCode(row.code)?.crop_type !== "annual";
         // Le statut n'est envoyé que s'il change. Une pérenne envoyée
-        // « Récoltée » reste active côté back : la récolte ouvre le cycle
-        // suivant, affiché « Récoltée » le jour même seulement.
-        if (statusChanged) payload.status = row.status;
+        // « Récoltée » reste active côté back : la récolte passe dans
+        // l'historique des récoltes et ouvre le cycle suivant. Une nouvelle
+        // quantité saisie pour une pérenne est toujours une nouvelle récolte.
+        if (statusChanged || perennialHarvest) payload.status = row.status;
         // Culture terminée : sa date de fin (effacée par le back sinon)
         if (row.status === "ended") payload.end_date = row.end_date || null;
         if (harvested && (row.harvest_touched || statusChanged)) {
@@ -467,7 +477,7 @@ export default function CropFormModal({
           variety: row.variety.trim() || null,
           planting_date: row.planting_date || null,
           density: toDensity(row.density),
-          in_production: speciesByCode(row.code)?.is_orchard ? row.in_production : false,
+          in_production: speciesByCode(row.code)?.crop_type !== "annual" ? row.in_production : false,
           status: row.status,
           notes: row.notes.trim() || null,
           // Culture créée déjà terminée : sa date de fin
@@ -568,7 +578,7 @@ export default function CropFormModal({
                 color: row.deleted ? "#b91c1c" : row.dirty ? "#b45309" : "#6b7280",
               }}
             >
-              {rowSummary(row, Boolean(spec?.is_orchard))}
+              {rowSummary(row, spec?.crop_type !== "annual")}
             </span>
             {!isExisting && active && (
               <span style={{ fontSize: 11, color: "#6b7280" }}>{isOpen ? "▾" : "▸"}</span>
@@ -617,14 +627,14 @@ export default function CropFormModal({
             </label>
 
             <label style={labelStyle}>
-              Densité (plants/ha)
+              Nombre de plants
               <input
                 type="number"
                 min={1}
                 value={row.density}
                 onChange={(e) => updateRow(row.key, { density: e.target.value })}
                 disabled={submitting}
-                placeholder="Ex. 8000"
+                placeholder="Ex. 120"
                 style={fieldStyle}
               />
             </label>
@@ -738,7 +748,7 @@ export default function CropFormModal({
               </label>
             )}
 
-            {spec?.is_orchard && (
+            {perennial && (
               <div style={{ gridColumn: "1 / -1" }}>
                 <OrchardCheckbox
                   checked={row.in_production}
@@ -800,9 +810,9 @@ export default function CropFormModal({
                 ? "Terminée : la plantation est arrivée en fin de vie et a été arrachée. Elle reste dans " +
                   "l'historique de la parcelle, et l'espèce peut être replantée."
                 : harvestedPerennial
-                ? "Plante pérenne : la récolte ouvre le cycle suivant. Elle est affichée « Récoltée » " +
-                  "le jour de la récolte, puis de nouveau « En cours » ; la prochaine récolte est calculée " +
-                  "automatiquement depuis cette date."
+                ? "Plante pérenne : la récolte est ajoutée à l'historique des récoltes (onglet Production) " +
+                  "et ouvre le cycle suivant. La culture est affichée « Récoltée » le jour de la récolte, " +
+                  "puis de nouveau « En cours » ; la prochaine récolte est calculée depuis cette date."
                 : harvested
                 ? "Récoltée : le cycle de cette culture annuelle est terminé."
                 : row.preview_reason
@@ -902,7 +912,7 @@ export default function CropFormModal({
   );
 }
 
-/** Case « Verger en production », réservée aux arbres fruitiers. */
+/** Case « En production », pour toutes les cultures pérennes. */
 function OrchardCheckbox({
   checked,
   onChange,
@@ -927,9 +937,9 @@ function OrchardCheckbox({
         style={{ marginTop: 2, accentColor: "#1b4332" }}
       />
       <span>
-        Verger en production
+        En production
         <span style={{ display: "block", fontSize: 11, color: "#6b7280" }}>
-          Cochez si les arbres donnent déjà une récolte.
+          Cochez si la culture donne déjà une récolte.
         </span>
       </span>
     </label>

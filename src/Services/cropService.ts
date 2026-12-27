@@ -6,6 +6,7 @@ import type {
   CropSuggestions,
   CropUpdatePayload,
   SpeciesOption,
+  YieldEstimate,
 } from "../types/crop";
 
 // api/routes/crops.py, monté sous /api
@@ -31,6 +32,10 @@ export const cropService = {
     api.put<Crop>(`/api/crops/${cropId}`, payload),
 
   remove: (cropId: number): Promise<void> => api.delete<void>(`/api/crops/${cropId}`),
+
+  /** Production attendue, réel et écart (sous-production, conforme, au-dessus). */
+  yieldEstimate: (cropId: number): Promise<YieldEstimate> =>
+    api.get<YieldEstimate>(`/api/crops/${cropId}/yield-estimate`),
 
   listObservations: (cropId: number): Promise<CropObservation[]> =>
     api.get<CropObservation[]>(`/api/crops/${cropId}/observations`),

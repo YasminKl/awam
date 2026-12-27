@@ -7,6 +7,7 @@ const STATUS_LABEL: Record<string, string> = {
   harvested: "Récoltée",
   abandoned: "Abandonnée",
   ended: "Terminée",
+  past_cycle: "Récolte passée",
 };
 
 /** « 8 mois », « 1 an », « 4 ans » */
@@ -143,7 +144,9 @@ export default function CropInfoTab({ crop, history, onEdit, onDelete }: CropInf
             <span style={value}>{fmtDate(crop.end_date)}</span>
           </div>
         )}
-        {crop.actual_yield != null && (
+        {/* Annuelle récoltée. Pour une pérenne, les récoltes sont dans
+            l'onglet Production (historique des récoltes) */}
+        {crop.actual_yield != null && (crop.is_annual || crop.status !== "active") && (
           <div style={row}>
             <span style={label}>Quantité récoltée</span>
             <span style={value}>
@@ -151,9 +154,9 @@ export default function CropInfoTab({ crop, history, onEdit, onDelete }: CropInf
             </span>
           </div>
         )}
-        {crop.is_orchard && (
+        {!crop.is_annual && (
           <div style={row}>
-            <span style={label}>Verger en production</span>
+            <span style={label}>En production</span>
             <span style={{ ...value, color: crop.in_production ? "#15803d" : "#92400e" }}>
               {crop.in_production ? "Oui" : "Non"}
             </span>
@@ -174,9 +177,9 @@ export default function CropInfoTab({ crop, history, onEdit, onDelete }: CropInf
         )}
         {crop.density != null && (
           <div style={row}>
-            <span style={label}>Densité</span>
+            <span style={label}>Nombre de plants</span>
             <span style={value}>
-              {crop.density.toLocaleString("fr-FR")} plants/ha
+              {crop.density.toLocaleString("fr-FR")}
             </span>
           </div>
         )}

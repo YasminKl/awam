@@ -7,6 +7,7 @@ import CropInfoTab from "../components/Crops/CropInfoTab";
 import NeedsTab from "../components/Crops/NeedsTab";
 import RiskBanner from "../components/Crops/RiskBanner";
 import StagesTab from "../components/Crops/StagesTab";
+import YieldTab from "../components/Crops/YieldTab";
 import { SelectionProvider } from "../context/SelectionContext";
 import { cropService } from "../Services/cropService";
 import { diagnosisService } from "../Services/diagnosisService";
@@ -16,12 +17,13 @@ import type { Crop, CropObservation } from "../types/crop";
 import type { CropNeeds, Diagnosis, StageTimelineItem } from "../types/diagnosis";
 import { useConfirm } from "../hooks/useConfirm";
 
-type TabKey = "info" | "stages" | "needs";
+type TabKey = "info" | "stages" | "needs" | "yield";
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: "info", label: "Fiche" },
   { key: "stages", label: "Stades" },
   { key: "needs", label: "Besoins" },
+  { key: "yield", label: "Production" },
 ];
 
 const cardStyle: React.CSSProperties = {
@@ -271,6 +273,7 @@ function CropsContent({
                 />
               )}
               {tab === "needs" && <NeedsTab needs={needs} />}
+              {tab === "yield" && <YieldTab crop={selectedCrop} />}
             </div>
           </>
         )}
