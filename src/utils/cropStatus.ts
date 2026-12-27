@@ -26,5 +26,7 @@ export function shownStatus(crop: Pick<Crop, "status" | "is_annual" | "actual_ha
   ) {
     return "harvested";
   }
+  // Récolte passée d'une pérenne (historique) : une récolte
+  if (crop.status === "past_cycle") return "harvested";
   return crop.status;
 }
